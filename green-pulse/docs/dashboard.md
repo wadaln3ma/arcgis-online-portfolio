@@ -68,15 +68,15 @@ Colour the first two green (`#35978F`) and the third orange (`#FD8D3C`).
 
 ## 5. Ranked list
 
-**Add element → List →** *Riyadh Green Pulse – districts*.
-- Filter: `named` **equals** `1` (districts with a real neighbourhood name).
-- Sort by `ndvi_change` **descending**, maximum 10 features.
+**Add element → List →** *Riyadh Green Pulse – neighbourhoods*.
+- Filter: `named` **equals** `1` (hexagons inside a named neighbourhood).
+- Sort by `green_change` **descending**, maximum 10 features.
 - Line item template:
   ```
-  <b>{name}</b> <span style="color:#80cdc1">NDVI +{ndvi_change}</span><br>
-  <small>{name_ar} · average {lst_avg} °C</small>
+  <b>{name}</b> <span style="color:#74c476">+{green_change} points green</span><br>
+  <small>{name_ar} · {green_then}% → {green_now}% · average {lst_avg} °C</small>
   ```
-- **Actions → Selection changed → Map → Zoom** and **Flash**. Picking a district now flies the map there.
+- **Actions → Selection changed → Map → Zoom** and **Flash**. Picking one now flies the map there.
 
 ## 6. Layout and share
 

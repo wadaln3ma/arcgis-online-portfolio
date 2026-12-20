@@ -8,7 +8,7 @@ can be rebuilt in another ArcGIS Online account by running a script.
 
 The ArcGIS Online edition of [Riyadh Green Pulse](https://github.com/wadaln3ma/riyadh-green-pulse):
 ten summers of Sentinel-2 and Landsat imagery showing where Riyadh got greener since 2017 and which
-districts run hottest.
+neighbourhoods run hottest.
 
 | | |
 |---|---|
@@ -18,22 +18,29 @@ districts run hottest.
 
 ### What's in it
 
-- **`data/districts.geojson`**: 528 cells of about 1.8 km, each with summer NDVI and surface temperature
-  for every year from 2017 to 2026, the change since 2017, and ten-year averages
+- **`data/neighbourhoods.geojson`**: about 7,600 hexagons (300 m side). Each has the share that is green
+  (NDVI ≥ 0.2) and the surface temperature for every summer from 2017 to 2026, measured from the
+  full-resolution 33 m imagery rather than coarse averages
 - **`data/city.csv`**: one row per summer: green cover, mean NDVI, surface temperature of green and bare ground
 - **`publish.py`**: publishes both as hosted layers and builds the web map: class-break renderers, pop-ups
-  with Arcade (plain-language trend, the district's heat rank across the city) and yearly line charts.
+  with Arcade (plain-language trend, the neighbourhood's heat rank across the city) and yearly line charts.
   Re-running it updates the same items, so the dashboard and story never break.
 - **`backup.py`**: saves the web map, dashboard and StoryMap definitions into `items/`
 - **`build_data.py`**: rebuilds the data from the Green Pulse results
 
-### Two choices worth explaining
+### Choices worth explaining
 
-- **Vegetation is mapped as change, heat as a ten-year average.** Mapping heat change from 2017 would
-  mislead: summer 2017 was unusually hot, so almost every district would look like it cooled. The ten-year
-  average shows the real pattern of hot and cool districts.
-- **Colour classes come from the data's spread.** Most districts changed by under ±0.01 NDVI, so that band
-  is "about the same", and the classes above it separate the 10% of districts that really changed.
+- **Small hexagons, not big squares.** Riyadh's green is narrow: street trees, a park, a wadi. Averaged
+  over 1.8 km squares it disappears into the desert. At 300 m, the Wadi Hanifa belt and the new parks
+  stand out. Hexagons don't line up into rows, so they read as places rather than as a grid.
+- **Green cover, not average NDVI.** "18% of this neighbourhood is green" means something to a reader;
+  "NDVI rose by 0.012" doesn't. A pixel counts as green at NDVI ≥ 0.2, the pipeline's threshold, and the
+  hexagons add up to the official city figures to within 0.02 percentage points.
+- **Three summers at each end.** The trend compares 2017–19 with 2024–26, so one unusual summer can't fake it.
+- **"About the same" is not drawn.** Only real change (±2 points or more) is coloured, on a dark base map,
+  so the eye goes straight to where the city changed.
+- **Heat as a ten-year average.** Summer 2017 was unusually hot, so mapping heat change from 2017 would make
+  almost everywhere look cooler. The average shows which neighbourhoods run hot, year after year.
 
 ### Run it
 

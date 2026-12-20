@@ -29,10 +29,11 @@ CREDIT = "Copernicus Sentinel-2 (ESA) and Landsat 8–9 (USGS/NASA) via Microsof
 EXTENT = [[46.50, 24.55], [46.90, 24.95]]
 
 TITLES = {
-    "districts": "Riyadh Green Pulse – districts",
+    "hexes": "Riyadh Green Pulse – neighbourhoods",
     "city": "Riyadh Green Pulse – city by summer",
     "map": "Riyadh Green Pulse – where Riyadh got greener",
 }
+OLD_TITLES = ["Riyadh Green Pulse – districts"]  # replaced by the hexagons; delete by hand if you like
 
 
 def data_file(name: str) -> str:
@@ -88,104 +89,123 @@ def publish_layer(gis, title: str, path: str, kind: str, description: str):
     return service
 
 
-def fill(rgba, outline=(255, 255, 255, 70)):
+NONE = (0, 0, 0, 0)
+
+
+def fill(rgba):
+    # No outlines: neighbouring hexagons merge into smooth patches instead of a grid.
     return {"type": "esriSFS", "style": "esriSFSSolid", "color": list(rgba),
-            "outline": {"type": "esriSLS", "style": "esriSLSSolid", "color": list(outline), "width": 0.4}}
+            "outline": {"type": "esriSLS", "style": "esriSLSNull", "color": [0, 0, 0, 0], "width": 0}}
 
 
 def class_breaks(field: str, breaks: list[tuple[float, float, str, tuple]]):
+    # Classes with a transparent colour are left out, so the base map shows through
+    # (they are still clickable and counted, just not drawn).
     return {"type": "classBreaks", "field": field, "minValue": breaks[0][0],
-            "classBreakInfos": [{"classMinValue": lo, "classMaxValue": hi, "label": label, "symbol": fill(color)} for lo, hi, label, color in breaks]}
+            "classBreakInfos": [{"classMinValue": lo, "classMaxValue": hi, "label": label, "symbol": fill(color)}
+                                for lo, hi, label, color in breaks if color != NONE]}
 
 
-# Classes chosen from the data's real spread (see README).
-GREEN_CHANGE = class_breaks("ndvi_change", [
-    (-1, -0.01, "Less green than in 2017", (166, 97, 26, 200)),
-    (-0.01, 0.005, "About the same", (235, 235, 228, 90)),
-    (0.005, 0.015, "Slightly greener", (128, 205, 193, 170)),
-    (0.015, 0.03, "Greener", (53, 151, 143, 210)),
-    (0.03, 1, "Much greener", (1, 102, 94, 235)),
+# Green cover is the share of each hexagon with NDVI ≥ 0.2 (irrigated plants). "Then" and "now" are
+# three-summer averages (2017–19, 2024–26), so one odd summer can't make a trend. Classes: see README.
+GREEN_CHANGE = class_breaks("green_change", [
+    (-100, -2, "Lost green (more than 2 points)", (191, 112, 32, 225)),
+    (-2, 2, "About the same", NONE),
+    (2, 5, "+2 to 5 points", (161, 217, 155, 175)),
+    (5, 10, "+5 to 10 points", (65, 171, 93, 215)),
+    (10, 20, "+10 to 20 points", (0, 136, 62, 240)),
+    (20, 100, "More than +20 points", (0, 90, 36, 250)),
 ])
-HEAT_AVERAGE = class_breaks("lst_avg", [
-    (0, 50.5, "Below 50.5 °C", (255, 241, 168, 190)),
-    (50.5, 51.5, "50.5 – 51.5 °C", (254, 204, 92, 200)),
-    (51.5, 52.5, "51.5 – 52.5 °C", (253, 141, 60, 210)),
-    (52.5, 54, "52.5 – 54 °C", (227, 26, 28, 215)),
-    (54, 99, "Above 54 °C", (128, 0, 38, 225)),
+GREEN_NOW = class_breaks("green_now", [
+    (0, 2, "Under 2%", NONE),
+    (2, 10, "2 – 10%", (161, 217, 155, 160)),
+    (10, 25, "10 – 25%", (65, 171, 93, 205)),
+    (25, 50, "25 – 50%", (0, 136, 62, 235)),
+    (50, 100, "Over half green", (0, 90, 36, 250)),
 ])
+# Heat as a smooth ramp, stretched between the 5th and 95th percentiles of the ten-summer averages.
+HEAT_AVERAGE = {
+    "type": "simple", "label": "Neighbourhood", "symbol": fill((255, 255, 255, 255)),
+    "visualVariables": [{"type": "colorInfo", "field": "lst_avg", "stops": [
+        {"value": 49.7, "color": [255, 241, 168, 200], "label": "49.7 °C (coolest 5%)"},
+        {"value": 51.0, "color": [254, 178, 76, 210]},
+        {"value": 52.0, "color": [240, 59, 32, 215], "label": "52 °C"},
+        {"value": 53.5, "color": [165, 15, 60, 225]},
+        {"value": 55.1, "color": [73, 0, 60, 235], "label": "55.1 °C (hottest 5%)"},
+    ]}],
+}
 
 # Arcade for the pop-ups: words a reader understands, not just field values.
 ARCADE = [
-    {"name": "trend", "title": "Vegetation trend", "returnType": "string", "expression": """
-var c = $feature.ndvi_change;
-When(c > 0.03, "Much greener than in 2017",
-     c > 0.015, "Greener than in 2017",
-     c > 0.005, "Slightly greener than in 2017",
-     c < -0.01, "Less green than in 2017",
+    {"name": "trend", "title": "Green trend", "returnType": "string", "expression": """
+var c = $feature.green_change;
+When(c >= 10, "Much greener than in 2017",
+     c >= 2,  "Greener than in 2017",
+     c <= -2, "Less green than in 2017",
      "About as green as in 2017")"""},
     {"name": "heat_rank", "title": "Heat compared with the city", "returnType": "string", "expression": """
-// What share of the city's districts run cooler than this one, over the ten summers?
-var all = FeatureSetByName($map, "Average summer surface temperature, 2017–2026", ["lst_avg"], false);
+// What share of the city's neighbourhoods run cooler than this one, over ten summers?
+var all = FeatureSetByName($map, "Summer surface heat, 2017–2026", ["lst_avg"], false);
 var cooler = Count(Filter(all, "lst_avg < " + Text($feature.lst_avg, "0.00")));
-"Hotter than " + Round(100 * cooler / Count(all)) + "% of the city's districts"
+"Hotter than " + Round(100 * cooler / Count(all)) + "% of the city"
 """},
 ]
 
 
-def popup(title_field: str = "name"):
-    ndvi_fields = [f"ndvi_{y}" for y in YEARS]
+def popup():
+    green_fields = [f"green_{y}" for y in YEARS]
     lst_fields = [f"lst_{y}" for y in YEARS]
-    field_infos = [{"fieldName": f, "label": f"NDVI {f[-4:]}", "format": {"places": 3}} for f in ndvi_fields] + \
-                  [{"fieldName": f, "label": f"{f[-4:]} °C", "format": {"places": 1}} for f in lst_fields] + \
-                  [{"fieldName": "ndvi_change", "label": "NDVI change", "format": {"places": 3}},
-                   {"fieldName": "lst_avg", "label": "Average surface °C", "format": {"places": 1}}]
+    field_infos = [{"fieldName": f, "label": f"{f[-4:]}", "format": {"places": 1}} for f in green_fields + lst_fields] + \
+                  [{"fieldName": k, "format": {"places": 1}} for k in ("green_then", "green_now", "green_change", "lst_avg")]
     return {
-        "title": "{" + title_field + "}",
+        "title": "{name}",
         "expressionInfos": ARCADE,
         "fieldInfos": field_infos,
         "popupElements": [
-            {"type": "text", "text": "<p style='margin:0'>{name_ar}</p><p><b>{expression/trend}</b> (NDVI {ndvi_2017} → {ndvi_2026}).<br>"
-                                     "Average summer surface temperature {lst_avg} °C. {expression/heat_rank}.</p>"},
+            {"type": "text", "text": "<p style='margin:0'>{name_ar}</p><p><b>{expression/trend}</b>: green cover {green_then}% → {green_now}% "
+                                     "(summers 2017–19 → 2024–26).<br>Average summer surface temperature {lst_avg} °C. {expression/heat_rank}.</p>"},
             {"type": "media", "mediaInfos": [
-                {"type": "linechart", "title": "Summer vegetation (NDVI)", "caption": "June–August median, Sentinel-2", "value": {"fields": ndvi_fields}},
+                {"type": "linechart", "title": "Green cover (% of the hexagon)", "caption": "Share with NDVI ≥ 0.2, June–August, Sentinel-2", "value": {"fields": green_fields}},
                 {"type": "linechart", "title": "Summer surface temperature (°C)", "caption": "June–August median, Landsat 8–9", "value": {"fields": lst_fields}},
             ]},
         ],
     }
 
 
-def build_webmap(districts) -> dict:
-    url = districts.layers[0].url
-    layer = lambda lid, title, renderer, visible: {
-        "id": lid, "title": title, "url": url, "itemId": districts.id, "layerType": "ArcGISFeatureLayer",
-        "visibility": visible, "opacity": 0.9,
+def build_webmap(hexes) -> dict:
+    url = hexes.layers[0].url
+    layer = lambda lid, title, renderer, visible, opacity: {
+        "id": lid, "title": title, "url": url, "itemId": hexes.id, "layerType": "ArcGISFeatureLayer",
+        "visibility": visible, "opacity": opacity,
         "layerDefinition": {"drawingInfo": {"renderer": renderer}},
         "popupInfo": popup(),
     }
     (x0, y0), (x1, y1) = EXTENT
     return {
+        # Listed bottom to top.
         "operationalLayers": [
-            layer("heat", "Average summer surface temperature, 2017–2026", HEAT_AVERAGE, False),
-            layer("green", "Change in summer vegetation, 2017–2026", GREEN_CHANGE, True),
+            layer("heat", "Summer surface heat, 2017–2026", HEAT_AVERAGE, False, 0.85),
+            layer("now", "Green cover now, 2024–26", GREEN_NOW, False, 1),
+            layer("change", "Where Riyadh got greener, 2017–19 → 2024–26", GREEN_CHANGE, True, 1),
         ],
-        "baseMap": {"title": "Light Gray Canvas", "baseMapLayers": [
-            {"id": "base", "title": "Light Gray Base", "layerType": "ArcGISTiledMapServiceLayer",
-             "url": "https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer"},
-            {"id": "ref", "title": "Light Gray Reference", "layerType": "ArcGISTiledMapServiceLayer", "isReference": True,
-             "url": "https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer"},
+        "baseMap": {"title": "Dark Gray Canvas", "baseMapLayers": [
+            {"id": "base", "title": "Dark Gray Base", "layerType": "ArcGISTiledMapServiceLayer",
+             "url": "https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer"},
+            {"id": "ref", "title": "Dark Gray Reference", "layerType": "ArcGISTiledMapServiceLayer", "isReference": True,
+             "url": "https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer"},
         ]},
         "spatialReference": {"wkid": 102100, "latestWkid": 3857},
         "initialState": {"viewpoint": {"targetGeometry": {"xmin": x0, "ymin": y0, "xmax": x1, "ymax": y1, "spatialReference": {"wkid": 4326}}}},
-        "version": "2.31", "authoringApp": "arcgis-online-portfolio", "authoringAppVersion": "1.0",
+        "version": "2.31", "authoringApp": "arcgis-online-portfolio", "authoringAppVersion": "1.1",
     }
 
 
-def publish_map(gis, districts):
+def publish_map(gis, hexes):
     from arcgis.gis import ItemProperties, ItemTypeEnum
 
     title = TITLES["map"]
-    text = json.dumps(build_webmap(districts))
-    snippet = "Ten summers of satellite imagery: where Riyadh got greener since 2017, and which districts run hottest."
+    text = json.dumps(build_webmap(hexes))
+    snippet = "Ten summers of satellite imagery: where Riyadh got greener since 2017, and which neighbourhoods run hottest."
     extent = f"{EXTENT[0][0]},{EXTENT[0][1]},{EXTENT[1][0]},{EXTENT[1][1]}"
     existing = find(gis, title, "Web Map")
     if existing:
@@ -203,14 +223,18 @@ def publish_map(gis, districts):
 
 def run(gis):
     print("Signed in as", gis.users.me.username, "at", gis.url)
-    districts = publish_layer(gis, TITLES["districts"], data_file("districts.geojson"), "geojson",
-                              "528 districts of central Riyadh (about 1.8 km each) with summer vegetation (NDVI) and surface temperature for every summer from 2017 to 2026.")
+    hexes = publish_layer(gis, TITLES["hexes"], data_file("neighbourhoods.geojson"), "geojson",
+                          "Central Riyadh in about 7,600 hexagons (300 m side): the share of each that is green (NDVI ≥ 0.2) "
+                          "and its surface temperature for every summer from 2017 to 2026, from 33 m Sentinel-2 and Landsat imagery.")
     city = publish_layer(gis, TITLES["city"], data_file("city.csv"), "csv",
                          "City-wide summer statistics for central Riyadh, 2017–2026: green cover, NDVI, and surface temperature of green and bare ground.")
-    webmap = publish_map(gis, districts)
-    for it in (districts, city, webmap):
+    webmap = publish_map(gis, hexes)
+    for it in (hexes, city, webmap):
         print(f"  {it.title}: {it.homepage}")
-    return {"districts": districts, "city": city, "map": webmap}
+    for t in OLD_TITLES:
+        if find(gis, t, "Feature Layer"):
+            print(f"Note: the old layer '{t}' (and its source file) is no longer used by the map; you can delete both.")
+    return {"hexes": hexes, "city": city, "map": webmap}
 
 
 if __name__ == "__main__":

@@ -44,7 +44,7 @@ Add a **sidecar** (docked) with the web map on the side.
 > areas in the north and centre, while the Wadi Hanifa valley in the west carried most of the green
 > in 2017.
 
-Add the **express map** or the web map zoomed to the district that greened most.
+Add the **express map** or the web map zoomed to the neighbourhood that greened most.
 
 ## 4. Why it matters: heat
 
