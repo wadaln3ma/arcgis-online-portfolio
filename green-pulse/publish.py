@@ -152,18 +152,19 @@ var cooler = Count(Filter(all, "lst_avg < " + Text($feature.lst_avg, "0.00")));
 ]
 
 
-def popup():
+def popup(with_rank: bool = True):
+    """with_rank=False for the layer item itself: its pop-up can't see the map's other layers."""
     green_fields = [f"green_{y}" for y in YEARS]
     lst_fields = [f"lst_{y}" for y in YEARS]
     field_infos = [{"fieldName": f, "label": f"{f[-4:]}", "format": {"places": 1}} for f in green_fields + lst_fields] + \
                   [{"fieldName": k, "format": {"places": 1}} for k in ("green_then", "green_now", "green_change", "lst_avg")]
     return {
         "title": "{name}",
-        "expressionInfos": ARCADE,
+        "expressionInfos": ARCADE if with_rank else ARCADE[:1],
         "fieldInfos": field_infos,
         "popupElements": [
             {"type": "text", "text": "<p style='margin:0'>{name_ar}</p><p><b>{expression/trend}</b>: green cover {green_then}% → {green_now}% "
-                                     "(summers 2017–19 → 2024–26).<br>Average summer surface temperature {lst_avg} °C. {expression/heat_rank}.</p>"},
+                                     "(summers 2017–19 → 2024–26).<br>Average summer surface temperature {lst_avg} °C." + (" {expression/heat_rank}." if with_rank else "") + "</p>"},
             {"type": "media", "mediaInfos": [
                 {"type": "linechart", "title": "Green cover (% of the hexagon)", "caption": "Share with NDVI ≥ 0.2, June–August, Sentinel-2", "value": {"fields": green_fields}},
                 {"type": "linechart", "title": "Summer surface temperature (°C)", "caption": "June–August median, Landsat 8–9", "value": {"fields": lst_fields}},
@@ -221,6 +222,13 @@ def publish_map(gis, hexes):
     return item
 
 
+def style_layer(hexes):
+    """Save the green-change style and pop-up on the layer item, so opening the layer on its own
+    (outside the web map) shows the same map instead of Esri's default blue polygons."""
+    hexes.update(data=json.dumps({"layers": [{"id": 0, "popupInfo": popup(with_rank=False),
+                                              "layerDefinition": {"drawingInfo": {"renderer": GREEN_CHANGE}}}]}))
+
+
 def run(gis):
     print("Signed in as", gis.users.me.username, "at", gis.url)
     hexes = publish_layer(gis, TITLES["hexes"], data_file("neighbourhoods.geojson"), "geojson",
@@ -228,6 +236,7 @@ def run(gis):
                           "and its surface temperature for every summer from 2017 to 2026, from 33 m Sentinel-2 and Landsat imagery.")
     city = publish_layer(gis, TITLES["city"], data_file("city.csv"), "csv",
                          "City-wide summer statistics for central Riyadh, 2017–2026: green cover, NDVI, and surface temperature of green and bare ground.")
+    style_layer(hexes)
     webmap = publish_map(gis, hexes)
     for it in (hexes, city, webmap):
         print(f"  {it.title}: {it.homepage}")
